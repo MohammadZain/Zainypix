@@ -1201,6 +1201,55 @@ try
         new PaletteStore(Path.Combine(formStateDirectory, "palette.json")),
         new WorkspacePreferencesStore(Path.Combine(formStateDirectory, "workspace.json")),
         new KeyboardShortcutStore(Path.Combine(formStateDirectory, "keyboard-shortcuts.json")));
+    Directory.CreateDirectory(formStateDirectory);
+    string droppedPngPath = Path.Combine(formStateDirectory, "Dropped PNG.png");
+    using (var droppedPng = new Bitmap(2, 1, PixelFormat.Format32bppArgb))
+    {
+        droppedPng.SetPixel(0, 0, Color.FromArgb(128, 12, 34, 56));
+        droppedPng.SetPixel(1, 0, Color.Transparent);
+        droppedPng.Save(droppedPngPath, ImageFormat.Png);
+    }
+    using (var existingProject = new PixelProject("Existing project", 2, 1))
+    using (Form1 dropForm = CreateTestForm())
+    {
+        var testFlags = System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic;
+        var openProjects = (List<PixelProject>)typeof(Form1).GetField("projects", testFlags)!
+            .GetValue(dropForm)!;
+        openProjects.Add(existingProject);
+        dropForm.Show();
+        typeof(Form1).GetMethod("ShowProject", testFlags)!.Invoke(dropForm, [existingProject]);
+        Control canvas = ControlsWithin(dropForm).Single(control =>
+            control.GetType().Name == "EditorCanvas");
+        Type canvasType = canvas.GetType();
+        Check(canvas.AllowDrop, "The editor canvas is not configured as a file-drop target.");
+        var dragEnter = canvasType.GetMethod("OnDragEnter", testFlags)!;
+        var dragDrop = canvasType.GetMethod("OnDragDrop", testFlags)!;
+        var nonPngData = new DataObject();
+        nonPngData.SetData(DataFormats.FileDrop, new[] { Path.Combine(directory, "Not an image.txt") });
+        var nonPngDrag = new DragEventArgs(nonPngData, 0, 0, 0,
+            DragDropEffects.Copy, DragDropEffects.None);
+        dragEnter.Invoke(canvas, [nonPngDrag]);
+        Check(nonPngDrag.Effect == DragDropEffects.None,
+            "The editor canvas accepted a dropped non-PNG file.");
+        var pngData = new DataObject();
+        pngData.SetData(DataFormats.FileDrop, new[] { droppedPngPath });
+        var pngDrag = new DragEventArgs(pngData, 0, 0, 0,
+            DragDropEffects.Copy, DragDropEffects.None);
+        dragEnter.Invoke(canvas, [pngDrag]);
+        Check(pngDrag.Effect == DragDropEffects.Copy,
+            "The editor canvas did not accept a dropped PNG file.");
+        dragDrop.Invoke(canvas, [pngDrag]);
+        PixelProject importedProject = openProjects.Single(project => project.Name == "Dropped PNG");
+        Check(openProjects.Count == 2 &&
+            ReferenceEquals(typeof(Form1).GetField("activeProject", testFlags)!.GetValue(dropForm),
+                importedProject) &&
+            importedProject.Width == 2 && importedProject.Height == 1 &&
+            importedProject.Image.GetPixel(0, 0).ToArgb() == Color.FromArgb(128, 12, 34, 56).ToArgb() &&
+            importedProject.Image.GetPixel(1, 0).A == 0 &&
+            existingProject.Image.GetPixel(0, 0).A == 0,
+            "Dropping a PNG did not open its pixels as a separate editable project.");
+    }
     using (var duplicateShortcutProject = new PixelProject("Duplicate shortcut", 4, 4))
     using (Form1 duplicateShortcutForm = CreateTestForm())
     {

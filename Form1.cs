@@ -1808,6 +1808,7 @@ public partial class Form1 : Form
             Margin = Padding.Empty,
             DrawingColor = foregroundColor
         };
+        canvas.PngFileDropped += OpenDroppedPng;
         void UpdateBrushSizeLabel() => brushSizeLabel.Text = $"Brush: {canvas.BrushSize} px";
         bool autoSelectPreference = autoSelect.Checked;
         bool syncingAutoSelect = false;
@@ -5573,6 +5574,48 @@ public partial class Form1 : Form
         OpenProjectPath(dialog.FileName);
     }
 
+    private void OpenDroppedPng(string path)
+    {
+        try
+        {
+            using Image source = Image.FromFile(path);
+            if (source.RawFormat.Guid != ImageFormat.Png.Guid)
+                throw new InvalidDataException("The selected file is not a PNG image.");
+            if (source.Width is < 1 or > PixelProject.MaximumCanvasDimension ||
+                source.Height is < 1 or > PixelProject.MaximumCanvasDimension)
+                throw new InvalidDataException(
+                    $"Image dimensions must not exceed {PixelProject.MaximumCanvasDimension} pixels.");
+
+            if (source is not Bitmap sourceBitmap)
+                throw new InvalidDataException("The selected file could not be decoded as a bitmap.");
+            Bitmap importedImage = sourceBitmap.Clone(
+                new Rectangle(0, 0, source.Width, source.Height), PixelFormat.Format32bppArgb);
+            string name = Path.GetFileNameWithoutExtension(path);
+            if (name.Length > 100)
+                name = name[..100];
+            PixelProject project;
+            try
+            {
+                project = new PixelProject(string.IsNullOrWhiteSpace(name) ? "Imported image" : name,
+                    importedImage);
+            }
+            catch
+            {
+                importedImage.Dispose();
+                throw;
+            }
+            projects.Add(project);
+            recentProjects.Add(project);
+            ShowProject(project);
+        }
+        catch (Exception exception) when (IsProjectFileError(exception) ||
+            exception is OutOfMemoryException)
+        {
+            MessageBox.Show(this, $"Could not open the dropped PNG image:\n{exception.Message}",
+                "Open PNG Image", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     private void OpenProjectPath(string requestedPath)
     {
         string path = Path.GetFullPath(requestedPath);
@@ -7025,6 +7068,7 @@ public partial class Form1 : Form
 
         public EditorCanvas(PixelProject project) : base(project)
         {
+            AllowDrop = true;
             Project.EditCommitted += ProjectEditCommitted;
             transformContextMenu.Items.Add("Flip Horizontal", null, (_, _) => FlipTransform(horizontal: true));
             transformContextMenu.Items.Add("Flip Vertical", null, (_, _) => FlipTransform(horizontal: false));
@@ -7033,6 +7077,44 @@ public partial class Form1 : Form
                 selectionMarchOffset = (selectionMarchOffset + 1) % 4;
                 Invalidate();
             };
+        }
+
+        internal event Action<string>? PngFileDropped;
+
+        protected override void OnDragEnter(DragEventArgs e)
+        {
+            base.OnDragEnter(e);
+            e.Effect = GetPngFilePaths(e.Data).Length > 0
+                ? DragDropEffects.Copy
+                : DragDropEffects.None;
+        }
+
+        protected override void OnDragOver(DragEventArgs e)
+        {
+            base.OnDragOver(e);
+            e.Effect = GetPngFilePaths(e.Data).Length > 0
+                ? DragDropEffects.Copy
+                : DragDropEffects.None;
+        }
+
+        protected override void OnDragDrop(DragEventArgs e)
+        {
+            base.OnDragDrop(e);
+            foreach (string path in GetPngFilePaths(e.Data))
+                PngFileDropped?.Invoke(path);
+        }
+
+        private static string[] GetPngFilePaths(IDataObject? data)
+        {
+            object? fileDrop = data?.GetData(DataFormats.FileDrop);
+            IEnumerable<string> paths = fileDrop switch
+            {
+                string[] fileNames => fileNames,
+                System.Collections.Specialized.StringCollection fileNames => fileNames.Cast<string>(),
+                _ => []
+            };
+            return paths.Where(path => string.Equals(Path.GetExtension(path), ".png",
+                StringComparison.OrdinalIgnoreCase)).ToArray();
         }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
