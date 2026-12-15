@@ -1296,11 +1296,15 @@ try
     string savedRecentsDirectory = Path.Combine(formStateDirectory, "saved-recents");
     Directory.CreateDirectory(savedRecentsDirectory);
     string savedProjectPath = Path.Combine(savedRecentsDirectory, "Saved Project.zbit");
-    using (var savedProject = new PixelProject("Saved Project", 2, 2))
+    using (var savedProject = new PixelProject("Saved Project Draft", 2, 2))
     {
         savedProject.AddLayer();
         savedProject.RenameLayer("Top");
         PixelProjectFile.Save(savedProject, savedProjectPath, false);
+        using PixelProject loadedSavedProject = PixelProjectFile.Load(savedProjectPath);
+        Check(savedProject.Name == "Saved Project" &&
+            loadedSavedProject.Name == "Saved Project",
+            "Saving a project did not update its canvas name to match the saved filename.");
         var savedRecentStore = new RecentProjectStore(Path.Combine(savedRecentsDirectory, "recent.json"));
         savedRecentStore.Save([RecentProjectStore.CreateEntry(savedProject)]);
         using var unsavedProject = new PixelProject("Unsaved Draft", 2, 2);
@@ -3472,7 +3476,11 @@ try
         firstProject.RenameLayer("Transferred layer");
         firstProject.SetLayerOpacity(128);
         firstProject.SetLayerLocked(true);
-        firstProject.MarkSaved("first-tab.zbit");
+        PixelProjectFile.Save(firstProject, Path.Combine(formStateDirectory, "first-tab.zbit"), false);
+        Check(firstProject.Name == "first-tab" &&
+            FindProjectTabButton("Project tab: first-tab").Text == "first-tab" &&
+            FindProjectTabButton("Close project tab: first-tab").AccessibleDescription == "Close first-tab",
+            "Saving a project did not update its project-tab name and accessible labels.");
         var copyLayerShortcut = new KeyEventArgs(Keys.Control | Keys.C);
         typeof(Form1).GetMethod("OnKeyDown", tabFormFlags)!.Invoke(tabForm, [copyLayerShortcut]);
         Check(copyLayerShortcut.SuppressKeyPress, "Ctrl+C did not copy the active layer.");
@@ -3486,7 +3494,7 @@ try
             secondProject.ActiveLayer.Opacity == 128 && secondProject.ActiveLayer.Locked,
             "Ctrl+V did not paste the copied layer and its properties into the active project.");
 
-        FindProjectTabButton("Close project tab: First canvas").PerformClick();
+        FindProjectTabButton("Close project tab: first-tab").PerformClick();
         Application.DoEvents();
         Check(!openProjects.Contains(firstProject) && openProjects.Contains(secondProject) &&
             ControlsWithin(tabForm).OfType<Button>().Any(button =>

@@ -1283,11 +1283,20 @@ public partial class Form1 : Form
             AccessibleName = "Open project tabs"
         };
         var tabButtons = new Dictionary<PixelProject, Button>();
+        var closeTabButtons = new Dictionary<PixelProject, Button>();
         PixelProject[] openProjects = projects.Append(project).Distinct().ToArray();
         void UpdateProjectTabs()
         {
             foreach (var (openProject, tabButton) in tabButtons)
+            {
                 tabButton.Text = openProject.Name + (openProject.IsDirty ? " *" : "");
+                tabButton.AccessibleName = $"Project tab: {openProject.Name}";
+                tabButton.AccessibleDescription = ReferenceEquals(openProject, project)
+                    ? "Active project tab"
+                    : $"Switch to {openProject.Name}";
+                closeTabButtons[openProject].AccessibleName = $"Close project tab: {openProject.Name}";
+                closeTabButtons[openProject].AccessibleDescription = $"Close {openProject.Name}";
+            }
         }
         foreach (PixelProject openProject in openProjects)
         {
@@ -1349,6 +1358,7 @@ public partial class Form1 : Form
             tab.Controls.Add(tabButton);
             tab.Controls.Add(closeTabButton);
             tabButtons.Add(openProject, tabButton);
+            closeTabButtons.Add(openProject, closeTabButton);
             projectTabs.Controls.Add(tab);
             EventHandler projectChanged = (_, _) => UpdateProjectTabs();
             openProject.Changed += projectChanged;
@@ -5665,7 +5675,7 @@ public partial class Form1 : Form
 
         if (project.IsDirty)
         {
-            DialogResult result = MessageBox.Show(this, $"Save changes to {project.Name} before closing?",
+            DialogResult result = MessageBox.Show(this, $"Save changes to the \"{project.Name}\" canvas before closing?",
                 "Unsaved Project", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
             if (result == DialogResult.Cancel || (result == DialogResult.Yes && !SaveProject(project, false)))
                 return false;
@@ -5707,7 +5717,7 @@ public partial class Form1 : Form
         }
         foreach (PixelProject project in projects.Where(project => project.IsDirty))
         {
-            DialogResult result = MessageBox.Show(this, $"Save changes to {project.Name} before exiting?",
+            DialogResult result = MessageBox.Show(this, $"Save changes to the \"{project.Name}\" canvas before exiting?",
                 "Unsaved Project", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
             if (result == DialogResult.Cancel || (result == DialogResult.Yes && !SaveProject(project, false)))
             {

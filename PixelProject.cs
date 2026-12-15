@@ -223,7 +223,7 @@ internal sealed class PixelProject : IDisposable
         }
     }
 
-    public string Name { get; }
+    public string Name { get; private set; }
     public Bitmap Image => activeLayer.Image;
     public int Width => Image.Width;
     public int Height => Image.Height;
@@ -1507,10 +1507,12 @@ internal sealed class PixelProject : IDisposable
             [duplicateEdit, moveEdit], duplicateEdit.BeforeRevision, layerMove.AfterRevision));
     }
 
-    public void MarkSaved(string path)
+    public void MarkSaved(string path, string? name = null)
     {
         SyncActiveFrame();
         FilePath = path;
+        if (name is not null)
+            Name = name;
         savedRevision = revision;
         hasRecoveredChanges = false;
         Changed?.Invoke(this, EventArgs.Empty);

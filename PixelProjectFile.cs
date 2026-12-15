@@ -22,8 +22,10 @@ internal static partial class PixelProjectFile
     public static void Save(PixelProject project, string path, bool overwriteExisting)
     {
         string fullPath = Path.GetFullPath(path);
-        AtomicFile.Write(fullPath, overwriteExisting, stream => WriteProjectArchive(project, stream));
-        project.MarkSaved(fullPath);
+        string projectName = Path.GetFileNameWithoutExtension(fullPath);
+        AtomicFile.Write(fullPath, overwriteExisting, stream =>
+            WriteProjectArchive(project, stream, projectName));
+        project.MarkSaved(fullPath, projectName);
     }
 
     internal static void SaveRecoverySnapshot(PixelProject project, string path, bool overwriteExisting)
@@ -32,10 +34,10 @@ internal static partial class PixelProjectFile
         AtomicFile.Write(fullPath, overwriteExisting, stream => WriteProjectArchive(project, stream));
     }
 
-    private static void WriteProjectArchive(PixelProject project, Stream stream)
+    private static void WriteProjectArchive(PixelProject project, Stream stream, string? projectName = null)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
-        var manifest = new Manifest(CurrentVersion, project.Name, project.Width, project.Height,
+        var manifest = new Manifest(CurrentVersion, projectName ?? project.Name, project.Width, project.Height,
             null,
             null,
             new GridMetadata(project.GridSettings.Mode.ToString(), project.GridSettings.TileWidth,
