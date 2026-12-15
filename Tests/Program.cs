@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using Zainypix;
 
@@ -822,6 +823,12 @@ string animationPath = Path.Combine(directory, "animation.zbit");
 string idleFramePngPath = Path.Combine(directory, "Idle.png");
 string idleCopyFramePngPath = Path.Combine(directory, "Idle copy.png");
 string pngPath = Path.Combine(directory, "export.png");
+string saveAsPngPath = Path.Combine(directory, "save-as.png");
+string jpegPath = Path.Combine(directory, "save-as.jpg");
+string bitmapPath = Path.Combine(directory, "save-as.bmp");
+string exportedGifPath = Path.Combine(directory, "save-as.gif");
+string tiffPath = Path.Combine(directory, "save-as.tif");
+string pdfPath = Path.Combine(directory, "save-as.pdf");
 string gifPath = Path.Combine(directory, "animation.gif");
 string quantizedGifPath = Path.Combine(directory, "quantized.gif");
 string sheetPath = Path.Combine(directory, "spritesheet.png");
@@ -3991,6 +3998,27 @@ try
             Check(pixel.A == 255 && Math.Abs(pixel.R - 127) <= 1 && Math.Abs(pixel.B - 128) <= 1,
                 "PNG export did not flatten layers correctly.");
         }
+        foreach ((ProjectExportFormat format, string imagePath, ImageFormat expectedFormat) in new[]
+        {
+            (ProjectExportFormat.Png, saveAsPngPath, ImageFormat.Png),
+            (ProjectExportFormat.Jpeg, jpegPath, ImageFormat.Jpeg),
+            (ProjectExportFormat.Bitmap, bitmapPath, ImageFormat.Bmp),
+            (ProjectExportFormat.Gif, exportedGifPath, ImageFormat.Gif),
+            (ProjectExportFormat.Tiff, tiffPath, ImageFormat.Tiff)
+        })
+        {
+            PixelProjectFile.ExportImage(reopened, imagePath, false, format);
+            using Image image = Image.FromFile(imagePath);
+            Check(image.Width == reopened.Width && image.Height == reopened.Height &&
+                image.RawFormat.Guid == expectedFormat.Guid,
+                $"{format} export did not produce the requested image format.");
+        }
+        PixelProjectFile.ExportImage(reopened, pdfPath, false, ProjectExportFormat.Pdf);
+        string pdf = Encoding.ASCII.GetString(File.ReadAllBytes(pdfPath));
+        Check(pdf.StartsWith("%PDF-1.4", StringComparison.Ordinal) &&
+            pdf.Contains("/Subtype /Image", StringComparison.Ordinal) &&
+            pdf.Contains("startxref", StringComparison.Ordinal),
+            "PDF export did not produce a raster-image PDF.");
         reopened.SetLayerLocked(false);
         using var before = reopened.CreateComposite();
         reopened.MergeDown();
@@ -4337,6 +4365,12 @@ finally
     if (File.Exists(idleFramePngPath)) File.Delete(idleFramePngPath);
     if (File.Exists(idleCopyFramePngPath)) File.Delete(idleCopyFramePngPath);
     if (File.Exists(pngPath)) File.Delete(pngPath);
+    if (File.Exists(saveAsPngPath)) File.Delete(saveAsPngPath);
+    if (File.Exists(jpegPath)) File.Delete(jpegPath);
+    if (File.Exists(bitmapPath)) File.Delete(bitmapPath);
+    if (File.Exists(exportedGifPath)) File.Delete(exportedGifPath);
+    if (File.Exists(tiffPath)) File.Delete(tiffPath);
+    if (File.Exists(pdfPath)) File.Delete(pdfPath);
     if (File.Exists(gifPath)) File.Delete(gifPath);
     if (File.Exists(quantizedGifPath)) File.Delete(quantizedGifPath);
     if (File.Exists(sheetPath)) File.Delete(sheetPath);

@@ -1,9 +1,21 @@
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 
 namespace Zainypix;
+
+internal enum ProjectExportFormat
+{
+    Png,
+    Jpeg,
+    Bitmap,
+    Gif,
+    Tiff,
+    Pdf
+}
 
 internal static partial class PixelProjectFile
 {
@@ -70,6 +82,91 @@ internal static partial class PixelProjectFile
     {
         using Bitmap composite = project.CreateComposite();
         ExportCompositePng(composite, path, overwriteExisting, scale, background);
+    }
+
+    internal static void ExportImage(PixelProject project, string path, bool overwriteExisting,
+        ProjectExportFormat format)
+    {
+        using Bitmap composite = project.CreateComposite();
+        if (format == ProjectExportFormat.Pdf)
+        {
+            ExportPdf(composite, path, overwriteExisting);
+            return;
+        }
+
+        ImageFormat imageFormat = format switch
+        {
+            ProjectExportFormat.Png => ImageFormat.Png,
+            ProjectExportFormat.Jpeg => ImageFormat.Jpeg,
+            ProjectExportFormat.Bitmap => ImageFormat.Bmp,
+            ProjectExportFormat.Gif => ImageFormat.Gif,
+            ProjectExportFormat.Tiff => ImageFormat.Tiff,
+            _ => throw new ArgumentOutOfRangeException(nameof(format))
+        };
+        AtomicFile.Write(path, overwriteExisting, stream =>
+        {
+            if (format == ProjectExportFormat.Jpeg)
+            {
+                using var flattened = new Bitmap(composite.Width, composite.Height, PixelFormat.Format24bppRgb);
+                using (Graphics graphics = Graphics.FromImage(flattened))
+                {
+                    graphics.Clear(Color.White);
+                    graphics.DrawImageUnscaled(composite, 0, 0);
+                }
+                flattened.Save(stream, imageFormat);
+            }
+            else
+            {
+                composite.Save(stream, imageFormat);
+            }
+        });
+    }
+
+    private static void ExportPdf(Bitmap composite, string path, bool overwriteExisting)
+    {
+        using var flattened = new Bitmap(composite.Width, composite.Height, PixelFormat.Format24bppRgb);
+        using (Graphics graphics = Graphics.FromImage(flattened))
+        {
+            graphics.Clear(Color.White);
+            graphics.DrawImageUnscaled(composite, 0, 0);
+        }
+
+        using var jpeg = new MemoryStream();
+        flattened.Save(jpeg, ImageFormat.Jpeg);
+        AtomicFile.Write(path, overwriteExisting, stream =>
+        {
+            var offsets = new long[6];
+            Write("%PDF-1.4\n");
+            offsets[1] = stream.Position;
+            Write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+            offsets[2] = stream.Position;
+            Write("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+            offsets[3] = stream.Position;
+            string pageWidth = (composite.Width * 0.75d).ToString("0.###", CultureInfo.InvariantCulture);
+            string pageHeight = (composite.Height * 0.75d).ToString("0.###", CultureInfo.InvariantCulture);
+            Write($"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pageWidth} {pageHeight}] " +
+                "/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n");
+            offsets[4] = stream.Position;
+            Write($"4 0 obj\n<< /Type /XObject /Subtype /Image /Width {composite.Width} /Height {composite.Height} " +
+                $"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {jpeg.Length} >>\nstream\n");
+            jpeg.Position = 0;
+            jpeg.CopyTo(stream);
+            Write("\nendstream\nendobj\n");
+            offsets[5] = stream.Position;
+            string content = $"q\n{pageWidth} 0 0 {pageHeight} 0 0 cm\n/Im0 Do\nQ\n";
+            Write($"5 0 obj\n<< /Length {Encoding.ASCII.GetByteCount(content)} >>\nstream\n{content}endstream\nendobj\n");
+            long crossReferenceOffset = stream.Position;
+            Write("xref\n0 6\n0000000000 65535 f \n");
+            for (int objectNumber = 1; objectNumber <= 5; objectNumber++)
+                Write($"{offsets[objectNumber].ToString("D10", CultureInfo.InvariantCulture)} 00000 n \n");
+            Write($"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{crossReferenceOffset}\n%%EOF\n");
+
+            void Write(string text)
+            {
+                byte[] bytes = Encoding.ASCII.GetBytes(text);
+                stream.Write(bytes, 0, bytes.Length);
+            }
+        });
     }
 
     public static void ExportFramePng(PixelProject project, PixelFrame frame, string path, bool overwriteExisting,

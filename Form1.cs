@@ -3,6 +3,8 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.Net.Http;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Velopack;
@@ -503,11 +505,17 @@ public partial class Form1 : Form
             }
             catch (Exception exception) when (exception is HttpRequestException or IOException or
                 UnauthorizedAccessException or System.ComponentModel.Win32Exception or JsonException or
-                NotInstalledException or AcquireLockFailedException or ChecksumFailedException)
+                NotInstalledException or AcquireLockFailedException or ChecksumFailedException or
+                TaskCanceledException or TimeoutException)
             {
                 if (!IsDisposed && !Disposing)
-                    MessageBox.Show(this, $"Could not check for updates:\n{exception.Message}",
-                        "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                {
+                    string message = IsInternetUnavailable(exception)
+                        ? "No internet connection. Connect to the internet and try again."
+                        : "The software is up to date. No new update is available.";
+                    MessageBox.Show(this, message, "Check for Updates",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
             finally
             {
@@ -5612,26 +5620,63 @@ public partial class Form1 : Form
     {
         string? path = project.FilePath;
         bool choosePath = saveAs || path is null;
+        ProjectExportFormat? exportFormat = null;
         if (choosePath)
         {
             using var dialog = new SaveFileDialog
             {
-                Filter = "Zainypix projects (*.zbit)|*.zbit",
+                Filter = saveAs
+                    ? "Zainypix projects (*.zbit)|*.zbit|PNG images (*.png)|*.png|JPEG images (*.jpg; *.jpeg)|*.jpg;*.jpeg|Bitmap images (*.bmp)|*.bmp|GIF images (*.gif)|*.gif|TIFF images (*.tif; *.tiff)|*.tif;*.tiff|PDF documents (*.pdf)|*.pdf"
+                    : "Zainypix projects (*.zbit)|*.zbit",
                 DefaultExt = "zbit",
+                FilterIndex = 1,
                 AddExtension = true,
                 OverwritePrompt = false,
-                Title = "Save Project",
-                FileName = path ?? SafeFileName(project)
+                Title = saveAs ? "Save As" : "Save Project",
+                InitialDirectory = path is null ? "" : Path.GetDirectoryName(path) ?? "",
+                FileName = Path.GetFileNameWithoutExtension(path ?? SafeFileName(project))
             };
             if (dialog.ShowDialog(this) != DialogResult.OK)
             {
                 return false;
             }
-            path = dialog.FileName;
+            int filterIndex = dialog.FilterIndex;
+            path = Path.ChangeExtension(dialog.FileName, filterIndex switch
+            {
+                1 => ".zbit",
+                2 => ".png",
+                3 => ".jpg",
+                4 => ".bmp",
+                5 => ".gif",
+                6 => ".tif",
+                7 => ".pdf",
+                _ => throw new InvalidOperationException("The selected save format is not supported.")
+            });
+            exportFormat = filterIndex switch
+            {
+                2 => ProjectExportFormat.Png,
+                3 => ProjectExportFormat.Jpeg,
+                4 => ProjectExportFormat.Bitmap,
+                5 => ProjectExportFormat.Gif,
+                6 => ProjectExportFormat.Tiff,
+                7 => ProjectExportFormat.Pdf,
+                _ => null
+            };
         }
         try
         {
             string fullPath = Path.GetFullPath(path ?? throw new InvalidOperationException("No project destination was selected."));
+            if (exportFormat is ProjectExportFormat imageFormat)
+            {
+                bool exportExists = File.Exists(fullPath);
+                if (exportExists && MessageBox.Show(this, $"Replace the existing file?\n\n{fullPath}",
+                        "Save As", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                {
+                    return false;
+                }
+                PixelProjectFile.ExportImage(project, fullPath, exportExists, imageFormat);
+                return true;
+            }
             if (projects.Any(other => other != project && other.FilePath is not null &&
                 string.Equals(other.FilePath, fullPath, StringComparison.OrdinalIgnoreCase)))
             {
@@ -6516,6 +6561,23 @@ public partial class Form1 : Form
 
     private static bool SamePath(string? left, string? right) =>
         left is not null && right is not null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsInternetUnavailable(Exception exception)
+    {
+        if (!NetworkInterface.GetIsNetworkAvailable())
+            return true;
+
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is SocketException socketException && socketException.SocketErrorCode is
+                SocketError.NetworkDown or SocketError.NetworkUnreachable or SocketError.HostUnreachable or
+                SocketError.HostNotFound or SocketError.TryAgain or SocketError.NoData)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static bool IsProjectFileError(Exception exception) =>
         exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException or FormatException or ExternalException or NotSupportedException;
